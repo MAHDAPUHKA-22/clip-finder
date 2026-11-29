@@ -1,0 +1,57 @@
+name: Найти клипы
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "Ссылка на стрим Twitch (https://www.twitch.tv/videos/...)"
+        required: true
+      count:
+        description: "Сколько клипов нарезать"
+        default: "8"
+      layout:
+        description: "Раскладка: blur (размытый фон) или center (по центру)"
+        default: "blur"
+
+permissions:
+  contents: read
+
+jobs:
+  clips:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      URL: ${{ inputs.url }}
+      COUNT: ${{ inputs.count }}
+      LAYOUT: ${{ inputs.layout }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Установить ffmpeg, yt-dlp и numpy
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          pip install -U yt-dlp numpy
+
+      - name: Скачать чат стрима (если не получится, ищем только по звуку)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download -R lay295/TwitchDownloader -p '*Linux-x64.zip' -O tdl.zip
+          unzip -o tdl.zip -d tdl
+          chmod +x tdl/TwitchDownloaderCLI
+          ID=$(echo "$URL" | grep -oP 'videos/\K\d+')
+          ./tdl/TwitchDownloaderCLI chatdownload --id "$ID" -o chat.json
+
+      - name: Найти моменты и нарезать вертикальные клипы
+        run: python find_clips.py "$URL" "$COUNT" "$LAYOUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clips
+          path: out/
